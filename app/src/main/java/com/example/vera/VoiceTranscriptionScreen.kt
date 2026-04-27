@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -13,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,6 +44,14 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
         }
     }
 
+    // Model Selection Dialog
+    if (viewModel.showModelSelection) {
+        ModelSelectionDialog(
+            models = viewModel.availableModels,
+            onSelect = { viewModel.selectModel(it) }
+        )
+    }
+
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -51,6 +62,15 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.showModelSelection = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Impostazioni Modello",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = Color.Transparent
@@ -65,8 +85,6 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                 .padding(innerPadding)
         ) {
             // Upper Part: Transcription Output in a Big Card
-            // weight(1f) ensures the card expands to fill available space,
-            // while the bottom part has a stable height.
             Card(
                 modifier = Modifier
                     .weight(1f)
@@ -88,13 +106,21 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "TRASCRIZIONE",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.5.sp
-                        )
+                        Column {
+                            Text(
+                                text = "TRASCRIZIONE",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp
+                            )
+                            // Display currently selected model
+                            Text(
+                                text = viewModel.currentModel?.substringBefore("-") ?: "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
                         
                         if (viewModel.state == RecordingState.Recording) {
                             Surface(
@@ -112,7 +138,7 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                         }
                     }
                     
-                    if (viewModel.state == RecordingState.Transcribing) {
+                    if (viewModel.state == RecordingState.Transcribing || !viewModel.isInitialized) {
                         Spacer(modifier = Modifier.height(12.dp))
                         LinearProgressIndicator(
                             modifier = Modifier
@@ -133,7 +159,13 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
                         ) {
-                            if (viewModel.transcriptionText.isEmpty() && viewModel.state == RecordingState.Idle) {
+                            if (!viewModel.isInitialized) {
+                                Text(
+                                    text = "Caricamento modello in corso...",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                )
+                            } else if (viewModel.transcriptionText.isEmpty() && viewModel.state == RecordingState.Idle) {
                                 Text(
                                     text = "Le tue parole appariranno qui...",
                                     style = MaterialTheme.typography.headlineSmall,
@@ -152,7 +184,6 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                             }
                         }
                         
-                        // Fading edge effect for scroll
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -170,7 +201,6 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
             }
 
             // Bottom Part: Action Button, Status and Privacy
-            // Fixed height ensures the card above doesn't jump when status changes
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -248,15 +278,14 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp)) // Text moved closer to button
+                Spacer(modifier = Modifier.height(4.dp))
 
-                // Timer and Status Row
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = when (viewModel.state) {
                             RecordingState.Recording -> "Vera sta ascoltando..."
                             RecordingState.Transcribing -> "Vera sta elaborando..."
-                            else -> "Tocca il microfono"
+                            else -> if (viewModel.isInitialized) "Tocca il microfono" else "Inizializzazione..."
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -267,7 +296,7 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                         val mm = (viewModel.seconds / 60).toString().padStart(2, '0')
                         val ss = (viewModel.seconds % 60).toString().padStart(2, '0')
                         Text(
-                            text = "$mm:$ss / 01:00",
+                            text = "$mm:$ss / 00:30",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.error
@@ -279,7 +308,6 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                 
                 Spacer(modifier = Modifier.weight(1f))
                 
-                // One-line footer with clean padding
                 Text(
                     text = "Trascrizione 100% offline. Nessun dato lascia il telefono.",
                     style = MaterialTheme.typography.labelSmall,
@@ -289,6 +317,86 @@ fun VoiceTranscriptionScreen(viewModel: WhisperViewModel = viewModel()) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun ModelSelectionDialog(
+    models: List<String>,
+    onSelect: (String) -> Unit
+) {
+    Dialog(onDismissRequest = { }) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(32.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(40.dp)
+                )
+                
+                Spacer(modifier = Modifier.height(16.dp))
+                
+                Text(
+                    text = "Seleziona Modello",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                
+                Spacer(modifier = Modifier.height(8.dp))
+                
+                Text(
+                    text = "Scegli l'algoritmo di Vera ottimizzato per il tuo utilizzo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 20.sp
+                )
+                
+                Spacer(modifier = Modifier.height(32.dp))
+                
+                models.forEach { model ->
+                    val displayName = model.substringBefore("-")
+                    Button(
+                        onClick = { onSelect(model) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .padding(vertical = 4.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)
+                    ) {
+                        Text(
+                            text = "Modello $displayName",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }

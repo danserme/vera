@@ -20,11 +20,27 @@ class WhisperViewModel(application: Application) : AndroidViewModel(application)
     var transcriptionText by mutableStateOf("")
     var detectedIntent by mutableStateOf("")
     var isInitialized by mutableStateOf(false)
+    
+    // Model Selection State
+    val availableModels = listOf(
+        "B-ggml-model-q8_0.bin",
+        "P1-ggml-model-q8_0.bin",
+        "P2-ggml-model-q8_0.bin"
+    )
+    var currentModel by mutableStateOf<String?>(null)
+    var showModelSelection by mutableStateOf(true)
 
-    init {
+    fun selectModel(modelName: String) {
+        currentModel = modelName
+        showModelSelection = false
+        initializeModel(modelName)
+    }
+
+    private fun initializeModel(modelName: String) {
+        isInitialized = false
         viewModelScope.launch {
-            Log.d("WhisperViewModel", "Initializing WhisperHelper...")
-            isInitialized = whisperHelper.initialize()
+            Log.d("WhisperViewModel", "Initializing WhisperHelper with $modelName...")
+            isInitialized = whisperHelper.initialize(modelName)
             Log.d("WhisperViewModel", "WhisperHelper initialized: $isInitialized")
         }
     }
@@ -46,7 +62,8 @@ class WhisperViewModel(application: Application) : AndroidViewModel(application)
                     audioRecorder.startRecording(pcmFile)
                 }
                 
-                while (isActive && state == RecordingState.Recording && seconds < 60) {
+                // Max recording duration set to 30 seconds
+                while (isActive && state == RecordingState.Recording && seconds < 30) {
                     delay(1000)
                     seconds++
                 }

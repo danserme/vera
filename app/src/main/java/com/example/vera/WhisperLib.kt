@@ -25,14 +25,23 @@ class WhisperEngine(private val context: Context) {
         private const val TAG = "WhisperEngine"
     }
 
-    suspend fun initialize(modelName: String = "ggml-model-q8_0.bin"): Boolean = withContext(Dispatchers.IO) {
+    suspend fun initialize(modelName: String): Boolean = withContext(Dispatchers.IO) {
+        // Free existing context if any before re-initializing
+        release()
+        
         val modelFile = File(context.filesDir, modelName)
         if (!modelFile.exists()) {
-            copyAssetsToStorage(modelName, modelFile)
+            Log.d(TAG, "Copying $modelName from assets to storage...")
+            try {
+                copyAssetsToStorage(modelName, modelFile)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to copy model asset: $modelName", e)
+                return@withContext false
+            }
         }
         
         contextPtr = WhisperLib.initContext(modelFile.absolutePath)
-        Log.d(TAG, "Initialized Whisper context: $contextPtr")
+        Log.d(TAG, "Initialized Whisper context with $modelName: $contextPtr")
         contextPtr != 0L
     }
 
